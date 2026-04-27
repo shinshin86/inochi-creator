@@ -1,7 +1,11 @@
 .dub
 docs.json
 __dummy.html
-docs/
+docs/*
+!docs/macos-build.md
+!docs/ja/
+docs/ja/*
+!docs/ja/inx-inp-format-reference.md
 out/
 /inochi-creator
 inochi-creator.so

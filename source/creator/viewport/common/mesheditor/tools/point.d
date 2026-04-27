@@ -483,7 +483,10 @@ class PointToolInfo : ToolInfoBase!PointTool {
         if (deformOnly) {
 
         } else {
-            auto pointTool = cast(PointTool)(editors.length == 0 ? null: editors.values()[0].getTool());
+            Tool activeTool = null;
+            if (editors.length > 0)
+                activeTool = editors.values()[0].getTool();
+            auto pointTool = cast(PointTool)activeTool;
             igBeginGroup();
                 if (incButtonColored("", ImVec2(0, 0), (pointTool !is null && !pointTool.isAutoConnect())? ImVec4(0.6, 0.6, 0.6, 1) : ImVec4.init)) {
                 foreach (e; editors) {
