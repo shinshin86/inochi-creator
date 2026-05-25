@@ -83,6 +83,10 @@ private int incRunCli(string[] args) {
             enforce(args.length == 2 || args.length == 3, "usage: inochi-creator --cli nodes <model.inx> [name-filter]");
             incNodes(args[1], args.length == 3 ? args[2] : "");
             return 0;
+        case "bindings":
+            enforce(args.length == 2 || args.length == 3, "usage: inochi-creator --cli bindings <model.inx> [parameter-filter]");
+            incBindings(args[1], args.length == 3 ? args[2] : "");
+            return 0;
         case "rig-check":
             enforce(args.length == 2, "usage: inochi-creator --cli rig-check <model.inx>");
             incRigCheck(args[1]);
@@ -112,6 +116,7 @@ private void incPrintUsage() {
     writeln("  inochi-creator --cli validate <model.inx>");
     writeln("  inochi-creator --cli parameters <model.inx>");
     writeln("  inochi-creator --cli nodes <model.inx> [name-filter]");
+    writeln("  inochi-creator --cli bindings <model.inx> [parameter-filter]");
     writeln("  inochi-creator --cli rig-check <model.inx>");
     writeln("  inochi-creator --cli compare <left.inx> <right.inx>");
     writeln("  inochi-creator --cli apply-rig-recipe <input.inx> <recipe.json> <output.inx> [--dry-run]");
@@ -122,6 +127,7 @@ private void incPrintUsage() {
     writeln("  validate   Load a model and exit non-zero if it cannot be read.");
     writeln("  parameters Print parameter summary JSON.");
     writeln("  nodes      Print node summary JSON, optionally filtered by name.");
+    writeln("  bindings   Print parameter binding summary JSON, optionally filtered by parameter name.");
     writeln("  rig-check  Check whether common motion rig categories are present.");
     writeln("  compare    Compare two model structural summaries.");
     writeln("  apply-rig-recipe Add simple scalar transform rig parameters from JSON.");
@@ -289,6 +295,51 @@ private void incNodes(string path, string filter) {
             incJsonStringArray(incSupportedNodeParams(node))
         );
         written++;
+    }
+    writeln("");
+    writeln("  ]");
+    writeln("}");
+}
+
+private void incBindings(string path, string filter) {
+    import std.algorithm.searching : canFind;
+    import std.string : toLower;
+
+    auto puppet = incLoadCliPuppet(path);
+    auto parameters = incCollectParameters(puppet);
+    auto normalizedFilter = filter.toLower;
+
+    writeln("{");
+    writefln(`  "file": "%s",`, incJsonEscape(path.baseName));
+    writeln(`  "parameters": [`);
+    size_t writtenParameters;
+    foreach (parameter; parameters) {
+        if (filter.length > 0 && !parameter.name.toLower.canFind(normalizedFilter)) continue;
+        if (writtenParameters > 0) writeln(",");
+        writefln(`    { "name": "%s", "uuid": %s, "bindings": [`,
+            incJsonEscape(parameter.name),
+            parameter.uuid
+        );
+
+        size_t writtenBindings;
+        foreach (binding; parameter.bindings) {
+            auto target = binding.getTarget();
+            auto node = target.node;
+            if (writtenBindings > 0) writeln(",");
+            writef(`      { "node": "%s", "nodeUuid": %s, "target": "%s", "type": "%s", "setCount": %s, "interpolateMode": %s }`,
+                node is null ? "" : incJsonEscape(node.name),
+                node is null ? 0 : node.uuid,
+                incJsonEscape(binding.getName()),
+                incBindingTypeName(binding),
+                binding.getSetCount(),
+                cast(int)binding.interpolateMode
+            );
+            writtenBindings++;
+        }
+
+        writeln("");
+        writef("    ] }");
+        writtenParameters++;
     }
     writeln("");
     writeln("  ]");
@@ -523,6 +574,12 @@ private string incJsonStringArray(string[] values) {
     }
     result ~= "]";
     return result;
+}
+
+private string incBindingTypeName(ParameterBinding binding) {
+    if (cast(ValueParameterBinding)binding) return "value";
+    if (cast(DeformationParameterBinding)binding) return "deformation";
+    return "unknown";
 }
 
 private float incJsonFloat(JSONValue value, float fallback) {

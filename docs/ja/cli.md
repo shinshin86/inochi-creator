@@ -21,6 +21,8 @@ inochi-creator --cli validate path/to/model.inx
 inochi-creator --cli parameters path/to/model.inx
 inochi-creator --cli nodes path/to/model.inx
 inochi-creator --cli nodes path/to/model.inx name-filter
+inochi-creator --cli bindings path/to/model.inx
+inochi-creator --cli bindings path/to/model.inx parameter-filter
 inochi-creator --cli rig-check path/to/model.inx
 inochi-creator --cli compare path/to/before.inx path/to/after.inx
 inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path/to/output.inx
@@ -60,6 +62,17 @@ inochi-creator --cli parameters path/to/model.inx
 inochi-creator --cli nodes path/to/model.inx
 inochi-creator --cli nodes path/to/model.inx arm
 ```
+
+### bindings
+
+モデル内の各パラメータが、どのノードのどのターゲットにバインドされているかをJSON形式で出力します。第2引数に文字列を渡すと、パラメータ名で絞り込みます。
+
+```sh
+inochi-creator --cli bindings path/to/model.inx
+inochi-creator --cli bindings path/to/model.inx arm
+```
+
+補助リグ用のレシピを作る前に、既存パラメータが触っているノードとターゲットを確認する用途です。
 
 ### rig-check
 
