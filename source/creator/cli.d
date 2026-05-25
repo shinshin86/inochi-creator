@@ -7,15 +7,16 @@
 module creator.cli;
 
 import std.exception : enforce;
-import std.file : rename;
+import std.file : readText, rename;
 import std.format : format;
+import std.json : JSONValue;
 import std.path : baseName;
 import std.stdio;
 import std.string : fromStringz, replace, toStringz;
 
 import bindbc.opengl;
 import bindbc.sdl;
-import creator.ext : ExParameterGroup, ExPuppet, incInitExt;
+import creator.ext : ExParameter, ExParameterGroup, ExPuppet, incInitExt;
 import inochi2d;
 
 version(OSX) {
@@ -90,6 +91,10 @@ private int incRunCli(string[] args) {
             enforce(args.length == 3, "usage: inochi-creator --cli compare <left.inx> <right.inx>");
             incCompare(args[1], args[2]);
             return 0;
+        case "apply-rig-recipe":
+            enforce(args.length == 4 || (args.length == 5 && args[4] == "--dry-run"), "usage: inochi-creator --cli apply-rig-recipe <input.inx> <recipe.json> <output.inx> [--dry-run]");
+            incApplyRigRecipe(args[1], args[2], args[3], args.length == 5);
+            return 0;
         case "roundtrip":
             enforce(args.length == 3, "usage: inochi-creator --cli roundtrip <input.inx> <output.inx>");
             incRoundtrip(args[1], args[2]);
@@ -109,6 +114,7 @@ private void incPrintUsage() {
     writeln("  inochi-creator --cli nodes <model.inx> [name-filter]");
     writeln("  inochi-creator --cli rig-check <model.inx>");
     writeln("  inochi-creator --cli compare <left.inx> <right.inx>");
+    writeln("  inochi-creator --cli apply-rig-recipe <input.inx> <recipe.json> <output.inx> [--dry-run]");
     writeln("  inochi-creator --cli roundtrip <input.inx> <output.inx>");
     writeln("");
     writeln("Commands:");
@@ -118,6 +124,7 @@ private void incPrintUsage() {
     writeln("  nodes      Print node summary JSON, optionally filtered by name.");
     writeln("  rig-check  Check whether common motion rig categories are present.");
     writeln("  compare    Compare two model structural summaries.");
+    writeln("  apply-rig-recipe Add simple scalar transform rig parameters from JSON.");
     writeln("  roundtrip  Load a model and write it back to a new .inx file.");
 }
 
@@ -339,6 +346,77 @@ private void incCompare(string leftPath, string rightPath) {
     writeln("}");
 }
 
+private void incApplyRigRecipe(string inputPath, string recipePath, string outputPath, bool dryRun) {
+    import inmath : vec2u;
+    import std.json : parseJSON;
+
+    auto puppet = incLoadCliPuppet(inputPath);
+    auto recipe = parseJSON(readText(recipePath));
+    auto parameterRecipes = recipe["parameters"].array;
+
+    size_t parametersCreated;
+    size_t parametersReused;
+    size_t bindingsCreated;
+    size_t bindingsReused;
+    size_t valuesChanged;
+
+    foreach (parameterRecipe; parameterRecipes) {
+        string paramName = parameterRecipe["name"].str;
+        enforce(paramName.length > 0, "recipe parameter name must not be empty");
+
+        auto param = incFindParameterByName(puppet, paramName);
+        if (param is null) {
+            param = new ExParameter(paramName, false);
+            param.min.x = incJsonFloat(parameterRecipe["min"], -1);
+            param.max.x = incJsonFloat(parameterRecipe["max"], 1);
+            incSetAxisPoints(param, parameterRecipe["axisPoints"].array);
+            puppet.parameters ~= param;
+            parametersCreated++;
+        } else {
+            enforce(!param.isVec2, "recipe parameter '%s' must be 1D".format(paramName));
+            parametersReused++;
+        }
+
+        foreach (bindingRecipe; parameterRecipe["bindings"].array) {
+            string nodeName = bindingRecipe["node"].str;
+            string target = bindingRecipe["target"].str;
+            auto node = puppet.find(nodeName);
+            enforce(node !is null, "recipe node '%s' was not found".format(nodeName));
+            enforce(node.hasParam(target), "node '%s' does not support target '%s'".format(nodeName, target));
+
+            auto binding = cast(ValueParameterBinding)param.getBinding(node, target);
+            if (binding is null) {
+                enforce(param.getBinding(node, target) is null, "target '%s' on node '%s' already has a non-value binding".format(target, nodeName));
+                binding = cast(ValueParameterBinding)param.createBinding(node, target);
+                param.addBinding(binding);
+                bindingsCreated++;
+            } else {
+                bindingsReused++;
+            }
+
+            uint keypoint = cast(uint)bindingRecipe["keypoint"].integer;
+            enforce(keypoint < param.axisPointCount(0), "keypoint index %s is outside parameter '%s'".format(keypoint, paramName));
+            binding.setValue(vec2u(keypoint, 0), incJsonFloat(bindingRecipe["value"], 0));
+            valuesChanged++;
+        }
+    }
+
+    if (!dryRun) {
+        string swapPath = outputPath ~ ".swp";
+        inWriteINPPuppet(puppet, swapPath);
+        rename(swapPath, outputPath);
+    }
+
+    writeln("{");
+    writefln(`  "dryRun": %s,`, dryRun ? "true" : "false");
+    writefln(`  "parametersCreated": %s,`, parametersCreated);
+    writefln(`  "parametersReused": %s,`, parametersReused);
+    writefln(`  "bindingsCreated": %s,`, bindingsCreated);
+    writefln(`  "bindingsReused": %s,`, bindingsReused);
+    writefln(`  "valuesChanged": %s`, valuesChanged);
+    writeln("}");
+}
+
 private void incRoundtrip(string inputPath, string outputPath) {
     auto puppet = incLoadCliPuppet(inputPath);
     puppet.populateTextureSlots();
@@ -371,6 +449,35 @@ private Parameter[] incCollectParameters(Puppet puppet) {
         incCollectParameter(parameter, parameters);
     }
     return parameters;
+}
+
+private Parameter incFindParameterByName(Puppet puppet, string name) {
+    foreach (parameter; incCollectParameters(puppet)) {
+        if (parameter.name == name) return parameter;
+    }
+    return null;
+}
+
+private void incSetAxisPoints(Parameter param, JSONValue[] points) {
+    import std.algorithm.sorting : sort;
+
+    float[] normalized;
+    foreach (point; points) {
+        normalized ~= incJsonFloat(point, 0);
+    }
+    normalized.sort();
+
+    foreach (point; normalized) {
+        if (point <= 0 || point >= 1) continue;
+        bool exists;
+        foreach (i; 0 .. param.axisPointCount(0)) {
+            if (param.axisPoints[0][i] == point) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) param.insertAxisPoint(0, point);
+    }
 }
 
 private void incCollectParameter(Parameter parameter, ref Parameter[] parameters) {
@@ -416,6 +523,15 @@ private string incJsonStringArray(string[] values) {
     }
     result ~= "]";
     return result;
+}
+
+private float incJsonFloat(JSONValue value, float fallback) {
+    if (value.isNull) return fallback;
+    try {
+        return cast(float)value.floating;
+    } catch (Exception) {
+        return cast(float)value.integer;
+    }
 }
 
 private string[] incSupportedNodeParams(Node node) {

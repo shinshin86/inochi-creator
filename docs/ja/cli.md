@@ -23,6 +23,8 @@ inochi-creator --cli nodes path/to/model.inx
 inochi-creator --cli nodes path/to/model.inx name-filter
 inochi-creator --cli rig-check path/to/model.inx
 inochi-creator --cli compare path/to/before.inx path/to/after.inx
+inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path/to/output.inx
+inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path/to/output.inx --dry-run
 inochi-creator --cli roundtrip path/to/input.inx path/to/output.inx
 ```
 
@@ -77,6 +79,42 @@ inochi-creator --cli rig-check path/to/model.inx
 inochi-creator --cli compare path/to/before.inx path/to/after.inx
 ```
 
+### apply-rig-recipe
+
+JSONレシピを使って、既存ノードに対する単純な1D補助パラメータと値バインディングを追加します。GUIで直接保存する前に、再現可能な形でリグ追加を試すための実験的なコマンドです。
+
+```sh
+inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path/to/output.inx
+inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path/to/output.inx --dry-run
+```
+
+`--dry-run` を付けると、モデルの書き出しは行わず、作成・再利用されるパラメータとバインディング数だけを出力します。元ファイルは上書きしません。
+
+レシピ例:
+
+```json
+{
+  "parameters": [
+    {
+      "name": "Motion:: Left Arm Wave",
+      "min": -1.0,
+      "max": 1.0,
+      "axisPoints": [0.0, 0.5, 1.0],
+      "bindings": [
+        {
+          "node": "Arm:: Left",
+          "target": "transform.r.z",
+          "keypoint": 2,
+          "value": -0.25
+        }
+      ]
+    }
+  ]
+}
+```
+
+現時点では、`parameters` 直下の1Dパラメータ追加と、ノードの数値ターゲットに対する `ValueParameterBinding` の追加に限定しています。複雑なメッシュ変形、テクスチャ追加、パーツ差し替えは対象外です。
+
 ### roundtrip
 
 モデルを読み込み、別の `.inx` として書き出します。元ファイルを直接上書きしない運用を推奨します。
@@ -88,6 +126,6 @@ inochi-creator --cli roundtrip path/to/input.inx path/to/output.inx
 ## 今後の拡張方針
 
 - モデル内のパラメータ・ノード・バインディングの詳細検査
-- レシピファイルを使った安全な補助リグ追加
+- レシピファイルを使った安全な補助リグ追加の対象拡大
 - モーション用リグが揃っているかを確認する検査コマンド
 - 保存前後の構造差分チェック
