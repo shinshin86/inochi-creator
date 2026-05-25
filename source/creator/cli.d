@@ -78,6 +78,10 @@ private int incRunCli(string[] args) {
             enforce(args.length == 2, "usage: inochi-creator --cli parameters <model.inx>");
             incParameters(args[1]);
             return 0;
+        case "nodes":
+            enforce(args.length == 2 || args.length == 3, "usage: inochi-creator --cli nodes <model.inx> [name-filter]");
+            incNodes(args[1], args.length == 3 ? args[2] : "");
+            return 0;
         case "rig-check":
             enforce(args.length == 2, "usage: inochi-creator --cli rig-check <model.inx>");
             incRigCheck(args[1]);
@@ -102,6 +106,7 @@ private void incPrintUsage() {
     writeln("  inochi-creator --cli inspect <model.inx>");
     writeln("  inochi-creator --cli validate <model.inx>");
     writeln("  inochi-creator --cli parameters <model.inx>");
+    writeln("  inochi-creator --cli nodes <model.inx> [name-filter]");
     writeln("  inochi-creator --cli rig-check <model.inx>");
     writeln("  inochi-creator --cli compare <left.inx> <right.inx>");
     writeln("  inochi-creator --cli roundtrip <input.inx> <output.inx>");
@@ -110,6 +115,7 @@ private void incPrintUsage() {
     writeln("  inspect    Load a model and print structural summary JSON.");
     writeln("  validate   Load a model and exit non-zero if it cannot be read.");
     writeln("  parameters Print parameter summary JSON.");
+    writeln("  nodes      Print node summary JSON, optionally filtered by name.");
     writeln("  rig-check  Check whether common motion rig categories are present.");
     writeln("  compare    Compare two model structural summaries.");
     writeln("  roundtrip  Load a model and write it back to a new .inx file.");
@@ -252,6 +258,36 @@ private void incParameters(string path) {
     writeln("}");
 }
 
+private void incNodes(string path, string filter) {
+    import std.algorithm.searching : canFind;
+    import std.string : toLower;
+
+    auto puppet = incLoadCliPuppet(path);
+    Node[] nodes;
+    incCollectNodes(puppet.root, nodes);
+    auto normalizedFilter = filter.toLower;
+
+    writeln("{");
+    writefln(`  "file": "%s",`, incJsonEscape(path.baseName));
+    writeln(`  "nodes": [`);
+    size_t written;
+    foreach (node; nodes) {
+        if (filter.length > 0 && !node.name.toLower.canFind(normalizedFilter)) continue;
+        if (written > 0) writeln(",");
+        writef(`    { "name": "%s", "uuid": %s, "type": "%s", "children": %s, "supportedParams": %s }`,
+            incJsonEscape(node.name),
+            node.uuid,
+            incJsonEscape(node.typeId),
+            node.children.length,
+            incJsonStringArray(incSupportedNodeParams(node))
+        );
+        written++;
+    }
+    writeln("");
+    writeln("  ]");
+    writeln("}");
+}
+
 private void incRigCheck(string path) {
     auto puppet = incLoadCliPuppet(path);
     auto parameters = incCollectParameters(puppet);
@@ -321,6 +357,14 @@ private size_t incCountNodes(Node node) {
     return count;
 }
 
+private void incCollectNodes(Node node, ref Node[] nodes) {
+    if (node is null) return;
+    nodes ~= node;
+    foreach (child; node.children) {
+        incCollectNodes(child, nodes);
+    }
+}
+
 private Parameter[] incCollectParameters(Puppet puppet) {
     Parameter[] parameters;
     foreach (parameter; puppet.parameters) {
@@ -372,6 +416,28 @@ private string incJsonStringArray(string[] values) {
     }
     result ~= "]";
     return result;
+}
+
+private string[] incSupportedNodeParams(Node node) {
+    static immutable string[] candidates = [
+        "zSort",
+        "transform.t.x",
+        "transform.t.y",
+        "transform.t.z",
+        "transform.r.x",
+        "transform.r.y",
+        "transform.r.z",
+        "transform.s.x",
+        "transform.s.y",
+        "deform",
+        "opacity"
+    ];
+
+    string[] supported;
+    foreach (candidate; candidates) {
+        if (node.hasParam(candidate)) supported ~= candidate;
+    }
+    return supported;
 }
 
 private string incJsonEscape(string value) {

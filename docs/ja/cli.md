@@ -19,6 +19,8 @@ inochi-creator --cli help
 inochi-creator --cli inspect path/to/model.inx
 inochi-creator --cli validate path/to/model.inx
 inochi-creator --cli parameters path/to/model.inx
+inochi-creator --cli nodes path/to/model.inx
+inochi-creator --cli nodes path/to/model.inx name-filter
 inochi-creator --cli rig-check path/to/model.inx
 inochi-creator --cli compare path/to/before.inx path/to/after.inx
 inochi-creator --cli roundtrip path/to/input.inx path/to/output.inx
@@ -46,6 +48,15 @@ inochi-creator --cli validate path/to/model.inx
 
 ```sh
 inochi-creator --cli parameters path/to/model.inx
+```
+
+### nodes
+
+モデル内のノード名、UUID、種類、子ノード数、値バインディングに使える基本ターゲットをJSON形式で出力します。第2引数に文字列を渡すと、ノード名で絞り込みます。
+
+```sh
+inochi-creator --cli nodes path/to/model.inx
+inochi-creator --cli nodes path/to/model.inx arm
 ```
 
 ### rig-check
