@@ -53,7 +53,6 @@ bool incRunCliIfRequested(string[] args, out int exitCode) {
         exitCode = incRunCli(args[2 .. $]);
     } catch (Throwable ex) {
         stderr.writeln("error: ", ex.msg);
-        debug stderr.writeln(ex.info);
         exitCode = 1;
     }
 
@@ -403,7 +402,7 @@ private void incApplyRigRecipe(string inputPath, string recipePath, string outpu
 
     auto puppet = incLoadCliPuppet(inputPath);
     auto recipe = parseJSON(readText(recipePath));
-    auto parameterRecipes = recipe["parameters"].array;
+    auto parameterRecipes = incJsonArrayField(recipe, "parameters", "recipe");
 
     size_t parametersCreated;
     size_t parametersReused;
@@ -411,16 +410,18 @@ private void incApplyRigRecipe(string inputPath, string recipePath, string outpu
     size_t bindingsReused;
     size_t valuesChanged;
 
-    foreach (parameterRecipe; parameterRecipes) {
-        string paramName = parameterRecipe["name"].str;
+    foreach (parameterIndex, parameterRecipe; parameterRecipes) {
+        string parameterContext = "recipe.parameters[%s]".format(parameterIndex);
+        string paramName = incJsonStringField(parameterRecipe, "name", parameterContext);
         enforce(paramName.length > 0, "recipe parameter name must not be empty");
 
         auto param = incFindParameterByName(puppet, paramName);
         if (param is null) {
             param = new ExParameter(paramName, false);
-            param.min.x = incJsonFloat(parameterRecipe["min"], -1);
-            param.max.x = incJsonFloat(parameterRecipe["max"], 1);
-            incSetAxisPoints(param, parameterRecipe["axisPoints"].array);
+            param.min.x = incJsonFloatField(parameterRecipe, "min", parameterContext);
+            param.max.x = incJsonFloatField(parameterRecipe, "max", parameterContext);
+            enforce(param.min.x < param.max.x, "recipe parameter '%s' min must be lower than max".format(paramName));
+            incSetAxisPoints(param, incJsonArrayField(parameterRecipe, "axisPoints", parameterContext));
             puppet.parameters ~= param;
             parametersCreated++;
         } else {
@@ -428,9 +429,13 @@ private void incApplyRigRecipe(string inputPath, string recipePath, string outpu
             parametersReused++;
         }
 
-        foreach (bindingRecipe; parameterRecipe["bindings"].array) {
-            string nodeName = bindingRecipe["node"].str;
-            string target = bindingRecipe["target"].str;
+        auto bindingRecipes = incJsonArrayField(parameterRecipe, "bindings", parameterContext);
+        enforce(bindingRecipes.length > 0, "recipe parameter '%s' must define at least one binding".format(paramName));
+
+        foreach (bindingIndex, bindingRecipe; bindingRecipes) {
+            string bindingContext = "%s.bindings[%s]".format(parameterContext, bindingIndex);
+            string nodeName = incJsonStringField(bindingRecipe, "node", bindingContext);
+            string target = incJsonStringField(bindingRecipe, "target", bindingContext);
             auto node = puppet.find(nodeName);
             enforce(node !is null, "recipe node '%s' was not found".format(nodeName));
             enforce(node.hasParam(target), "node '%s' does not support target '%s'".format(nodeName, target));
@@ -445,9 +450,11 @@ private void incApplyRigRecipe(string inputPath, string recipePath, string outpu
                 bindingsReused++;
             }
 
-            uint keypoint = cast(uint)bindingRecipe["keypoint"].integer;
+            long keypointValue = incJsonIntegerField(bindingRecipe, "keypoint", bindingContext);
+            enforce(keypointValue >= 0, "recipe keypoint index must not be negative");
+            uint keypoint = cast(uint)keypointValue;
             enforce(keypoint < param.axisPointCount(0), "keypoint index %s is outside parameter '%s'".format(keypoint, paramName));
-            binding.setValue(vec2u(keypoint, 0), incJsonFloat(bindingRecipe["value"], 0));
+            binding.setValue(vec2u(keypoint, 0), incJsonFloatField(bindingRecipe, "value", bindingContext));
             valuesChanged++;
         }
     }
@@ -514,7 +521,7 @@ private void incSetAxisPoints(Parameter param, JSONValue[] points) {
 
     float[] normalized;
     foreach (point; points) {
-        normalized ~= incJsonFloat(point, 0);
+        normalized ~= incJsonFloatValue(point, "axisPoints[]");
     }
     normalized.sort();
 
@@ -582,12 +589,55 @@ private string incBindingTypeName(ParameterBinding binding) {
     return "unknown";
 }
 
-private float incJsonFloat(JSONValue value, float fallback) {
-    if (value.isNull) return fallback;
+private JSONValue incJsonField(JSONValue value, string field, string context) {
+    try {
+        return value[field];
+    } catch (Exception) {
+        throw new Exception("%s.%s is required".format(context, field));
+    }
+}
+
+private JSONValue[] incJsonArrayField(JSONValue value, string field, string context) {
+    auto child = incJsonField(value, field, context);
+    try {
+        return child.array;
+    } catch (Exception) {
+        throw new Exception("%s.%s must be an array".format(context, field));
+    }
+}
+
+private string incJsonStringField(JSONValue value, string field, string context) {
+    auto child = incJsonField(value, field, context);
+    try {
+        return child.str;
+    } catch (Exception) {
+        throw new Exception("%s.%s must be a string".format(context, field));
+    }
+}
+
+private long incJsonIntegerField(JSONValue value, string field, string context) {
+    auto child = incJsonField(value, field, context);
+    try {
+        return child.integer;
+    } catch (Exception) {
+        throw new Exception("%s.%s must be an integer".format(context, field));
+    }
+}
+
+private float incJsonFloatField(JSONValue value, string field, string context) {
+    auto child = incJsonField(value, field, context);
+    return incJsonFloatValue(child, "%s.%s".format(context, field));
+}
+
+private float incJsonFloatValue(JSONValue value, string context) {
     try {
         return cast(float)value.floating;
     } catch (Exception) {
-        return cast(float)value.integer;
+        try {
+            return cast(float)value.integer;
+        } catch (Exception) {
+            throw new Exception("%s must be a number".format(context));
+        }
     }
 }
 

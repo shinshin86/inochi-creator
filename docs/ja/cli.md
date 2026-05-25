@@ -103,6 +103,8 @@ inochi-creator --cli apply-rig-recipe path/to/input.inx path/to/recipe.json path
 
 `--dry-run` を付けると、モデルの書き出しは行わず、作成・再利用されるパラメータとバインディング数だけを出力します。元ファイルは上書きしません。
 
+`name`、`min`、`max`、`axisPoints`、`bindings`、各バインディングの `node`、`target`、`keypoint`、`value` は必須です。指定したノードやターゲットが存在しない場合、非ゼロ終了します。
+
 レシピ例:
 
 ```json
