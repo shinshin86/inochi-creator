@@ -15,7 +15,7 @@ import std.string : fromStringz, replace, toStringz;
 
 import bindbc.opengl;
 import bindbc.sdl;
-import creator.ext : ExPuppet, incInitExt;
+import creator.ext : ExParameterGroup, ExPuppet, incInitExt;
 import inochi2d;
 
 version(OSX) {
@@ -74,6 +74,18 @@ private int incRunCli(string[] args) {
             enforce(args.length == 2, "usage: inochi-creator --cli validate <model.inx>");
             incValidate(args[1]);
             return 0;
+        case "parameters":
+            enforce(args.length == 2, "usage: inochi-creator --cli parameters <model.inx>");
+            incParameters(args[1]);
+            return 0;
+        case "rig-check":
+            enforce(args.length == 2, "usage: inochi-creator --cli rig-check <model.inx>");
+            incRigCheck(args[1]);
+            return 0;
+        case "compare":
+            enforce(args.length == 3, "usage: inochi-creator --cli compare <left.inx> <right.inx>");
+            incCompare(args[1], args[2]);
+            return 0;
         case "roundtrip":
             enforce(args.length == 3, "usage: inochi-creator --cli roundtrip <input.inx> <output.inx>");
             incRoundtrip(args[1], args[2]);
@@ -89,11 +101,17 @@ private void incPrintUsage() {
     writeln("Usage:");
     writeln("  inochi-creator --cli inspect <model.inx>");
     writeln("  inochi-creator --cli validate <model.inx>");
+    writeln("  inochi-creator --cli parameters <model.inx>");
+    writeln("  inochi-creator --cli rig-check <model.inx>");
+    writeln("  inochi-creator --cli compare <left.inx> <right.inx>");
     writeln("  inochi-creator --cli roundtrip <input.inx> <output.inx>");
     writeln("");
     writeln("Commands:");
     writeln("  inspect    Load a model and print structural summary JSON.");
     writeln("  validate   Load a model and exit non-zero if it cannot be read.");
+    writeln("  parameters Print parameter summary JSON.");
+    writeln("  rig-check  Check whether common motion rig categories are present.");
+    writeln("  compare    Compare two model structural summaries.");
     writeln("  roundtrip  Load a model and write it back to a new .inx file.");
 }
 
@@ -106,6 +124,24 @@ private Puppet incLoadCliPuppet(string path) {
     enforce(puppet.root !is null, "puppet has no root node");
     puppet.rescanNodes();
     return puppet;
+}
+
+private struct incModelSummary {
+    size_t nodes;
+    size_t parts;
+    size_t parameters;
+    size_t animations;
+    size_t textures;
+}
+
+private incModelSummary incSummarize(Puppet puppet) {
+    incModelSummary summary;
+    summary.nodes = incCountNodes(puppet.root);
+    summary.parts = puppet.getAllParts().length;
+    summary.parameters = incCollectParameters(puppet).length;
+    summary.animations = puppet.getAnimations().length;
+    summary.textures = puppet.textureSlots.length;
+    return summary;
 }
 
 private void incInitCliRuntime() {
@@ -173,20 +209,98 @@ private void incInitCliRuntime() {
 
 private void incInspect(string path) {
     auto puppet = incLoadCliPuppet(path);
+    auto summary = incSummarize(puppet);
 
     writeln("{");
     writefln(`  "file": "%s",`, incJsonEscape(path.baseName));
-    writefln(`  "nodes": %s,`, incCountNodes(puppet.root));
-    writefln(`  "parts": %s,`, puppet.getAllParts().length);
-    writefln(`  "parameters": %s,`, puppet.parameters.length);
-    writefln(`  "animations": %s,`, puppet.getAnimations().length);
-    writefln(`  "textures": %s`, puppet.textureSlots.length);
+    writefln(`  "nodes": %s,`, summary.nodes);
+    writefln(`  "parts": %s,`, summary.parts);
+    writefln(`  "parameters": %s,`, summary.parameters);
+    writefln(`  "animations": %s,`, summary.animations);
+    writefln(`  "textures": %s`, summary.textures);
     writeln("}");
 }
 
 private void incValidate(string path) {
     auto puppet = incLoadCliPuppet(path);
-    writefln("ok: %s nodes, %s parts, %s parameters", incCountNodes(puppet.root), puppet.getAllParts().length, puppet.parameters.length);
+    auto summary = incSummarize(puppet);
+    writefln("ok: %s nodes, %s parts, %s parameters", summary.nodes, summary.parts, summary.parameters);
+}
+
+private void incParameters(string path) {
+    auto puppet = incLoadCliPuppet(path);
+    auto parameters = incCollectParameters(puppet);
+
+    writeln("{");
+    writefln(`  "file": "%s",`, incJsonEscape(path.baseName));
+    writeln(`  "parameters": [`);
+    foreach (i, parameter; parameters) {
+        writefln(`    { "name": "%s", "uuid": %s, "vec2": %s, "min": [%s, %s], "max": [%s, %s], "axisPoints": [%s, %s] }%s`,
+            incJsonEscape(parameter.name),
+            parameter.uuid,
+            parameter.isVec2 ? "true" : "false",
+            parameter.min.x,
+            parameter.min.y,
+            parameter.max.x,
+            parameter.max.y,
+            parameter.axisPointCount(0),
+            parameter.axisPointCount(1),
+            i + 1 == parameters.length ? "" : ","
+        );
+    }
+    writeln("  ]");
+    writeln("}");
+}
+
+private void incRigCheck(string path) {
+    auto puppet = incLoadCliPuppet(path);
+    auto parameters = incCollectParameters(puppet);
+
+    auto categories = [
+        incRigCategory("head", ["head", "face angle", "angle"]),
+        incRigCategory("body", ["body", "torso", "breath"]),
+        incRigCategory("mouth", ["mouth", "口"]),
+        incRigCategory("eyes", ["eye", "eyes", "目"]),
+        incRigCategory("brows", ["brow", "眉"]),
+        incRigCategory("arms", ["arm", "腕", "shoulder", "肩"]),
+        incRigCategory("hands", ["hand", "手"]),
+        incRigCategory("hair", ["hair", "髪"]),
+        incRigCategory("clothes", ["skirt", "cloth", "sleeve", "服", "袖"]),
+        incRigCategory("lowerBody", ["leg", "foot", "腰", "脚", "足"]),
+        incRigCategory("tail", ["tail", "尻尾"])
+    ];
+
+    writeln("{");
+    writefln(`  "file": "%s",`, incJsonEscape(path.baseName));
+    writeln(`  "categories": [`);
+    foreach (i, category; categories) {
+        auto matches = incFindParameterMatches(parameters, category.patterns);
+        writefln(`    { "name": "%s", "present": %s, "matches": %s }%s`,
+            category.name,
+            matches.length > 0 ? "true" : "false",
+            incJsonStringArray(matches),
+            i + 1 == categories.length ? "" : ","
+        );
+    }
+    writeln("  ]");
+    writeln("}");
+}
+
+private void incCompare(string leftPath, string rightPath) {
+    auto left = incSummarize(incLoadCliPuppet(leftPath));
+    auto right = incSummarize(incLoadCliPuppet(rightPath));
+
+    writeln("{");
+    writefln(`  "left": "%s",`, incJsonEscape(leftPath.baseName));
+    writefln(`  "right": "%s",`, incJsonEscape(rightPath.baseName));
+    writeln(`  "diff": {`);
+    writefln(`    "nodes": %s,`, cast(long)right.nodes - cast(long)left.nodes);
+    writefln(`    "parts": %s,`, cast(long)right.parts - cast(long)left.parts);
+    writefln(`    "parameters": %s,`, cast(long)right.parameters - cast(long)left.parameters);
+    writefln(`    "animations": %s,`, cast(long)right.animations - cast(long)left.animations);
+    writefln(`    "textures": %s`, cast(long)right.textures - cast(long)left.textures);
+    writeln("  }");
+    writeln("}");
 }
 
 private void incRoundtrip(string inputPath, string outputPath) {
@@ -205,6 +319,59 @@ private size_t incCountNodes(Node node) {
         count += incCountNodes(child);
     }
     return count;
+}
+
+private Parameter[] incCollectParameters(Puppet puppet) {
+    Parameter[] parameters;
+    foreach (parameter; puppet.parameters) {
+        incCollectParameter(parameter, parameters);
+    }
+    return parameters;
+}
+
+private void incCollectParameter(Parameter parameter, ref Parameter[] parameters) {
+    if (parameter is null) return;
+
+    if (auto group = cast(ExParameterGroup)parameter) {
+        foreach (child; group.children) {
+            incCollectParameter(child, parameters);
+        }
+        return;
+    }
+
+    parameters ~= parameter;
+}
+
+private struct incRigCategory {
+    string name;
+    string[] patterns;
+}
+
+private string[] incFindParameterMatches(Parameter[] parameters, string[] patterns) {
+    import std.algorithm.searching : canFind;
+    import std.string : toLower;
+
+    string[] matches;
+    foreach (parameter; parameters) {
+        auto name = parameter.name.toLower;
+        foreach (pattern; patterns) {
+            if (name.canFind(pattern.toLower)) {
+                matches ~= parameter.name;
+                break;
+            }
+        }
+    }
+    return matches;
+}
+
+private string incJsonStringArray(string[] values) {
+    string result = "[";
+    foreach (i, value; values) {
+        if (i > 0) result ~= ", ";
+        result ~= `"` ~ incJsonEscape(value) ~ `"`;
+    }
+    result ~= "]";
+    return result;
 }
 
 private string incJsonEscape(string value) {

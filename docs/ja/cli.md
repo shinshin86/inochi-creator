@@ -18,6 +18,9 @@
 inochi-creator --cli help
 inochi-creator --cli inspect path/to/model.inx
 inochi-creator --cli validate path/to/model.inx
+inochi-creator --cli parameters path/to/model.inx
+inochi-creator --cli rig-check path/to/model.inx
+inochi-creator --cli compare path/to/before.inx path/to/after.inx
 inochi-creator --cli roundtrip path/to/input.inx path/to/output.inx
 ```
 
@@ -35,6 +38,32 @@ inochi-creator --cli inspect path/to/model.inx
 
 ```sh
 inochi-creator --cli validate path/to/model.inx
+```
+
+### parameters
+
+モデル内のパラメータ名、UUID、1D/2D、範囲、キーポイント数をJSON形式で出力します。モーション変換や補助リグ追加の前に、モデルが持つ制御点を確認する用途です。
+
+```sh
+inochi-creator --cli parameters path/to/model.inx
+```
+
+### rig-check
+
+頭、体、口、目、腕、手、髪、服、下半身、尻尾など、モーション品質に関係しやすいカテゴリのパラメータが存在するかを簡易検査します。
+
+```sh
+inochi-creator --cli rig-check path/to/model.inx
+```
+
+この検査は名前ベースのヒューリスティックです。モデルによって命名規則が異なるため、結果は「追加調査の入口」として扱います。
+
+### compare
+
+2つの `.inx` を読み込み、ノード数・パーツ数・パラメータ数・アニメーション数・テクスチャ数の差分を出力します。CreatorやCLIでモデルを更新した後、想定外の構造変化がないか確認する用途です。
+
+```sh
+inochi-creator --cli compare path/to/before.inx path/to/after.inx
 ```
 
 ### roundtrip
