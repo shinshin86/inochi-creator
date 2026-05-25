@@ -7,6 +7,7 @@
 import std.stdio;
 import std.string;
 import creator.core;
+import creator.cli : incRunCliIfRequested;
 import creator.core.settings;
 import creator.utils.crashdump;
 import creator.panels;
@@ -50,6 +51,9 @@ version(Windows) {
 int main(string[] args)
 {
     try {
+        int cliExitCode;
+        if (incRunCliIfRequested(args, cliExitCode)) return cliExitCode;
+
         incSettingsLoad();
         incLocaleInit();
         if (incSettingsCanGet("lang")) {
