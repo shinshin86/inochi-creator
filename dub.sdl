@@ -94,6 +94,17 @@ configuration "win32-full" {
 	versions "InBranding"
 }
 
+// Separate output for testing background GUI input without replacing the app.
+configuration "osx-automation" {
+	platforms "osx"
+	targetType "executable"
+	targetPath "out/automation"
+	subConfiguration "i2d-imgui" "dynamic_dynamicCRT"
+	dflags "-force-dwarf-frame-section=false"
+	lflags "-rpath" "@executable_path/."
+	versions "InBranding"
+}
+
 // Linux nightly build
 configuration "linux-nightly" {
 	platforms "linux"

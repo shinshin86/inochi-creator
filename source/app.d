@@ -8,6 +8,7 @@ import std.stdio;
 import std.string;
 import creator.core;
 import creator.cli : incRunCliIfRequested;
+import creator.core.automation;
 import creator.core.settings;
 import creator.utils.crashdump;
 import creator.panels;
@@ -53,8 +54,13 @@ int main(string[] args)
     try {
         int cliExitCode;
         if (incRunCliIfRequested(args, cliExitCode)) return cliExitCode;
+        args = incAutomationConfigure(args);
 
         incSettingsLoad();
+        if (incAutomationEnabled) {
+            incSettingsSet("hasDoneQuickSetup", true);
+            incSettingsSet("WinMax", false);
+        }
         incLocaleInit();
         if (incSettingsCanGet("lang")) {
             string lang = incSettingsGet!string("lang");
@@ -110,12 +116,22 @@ int main(string[] args)
             )
         );
         // Update loop
-        while(!incIsCloseRequested()) {
+        while(!incIsCloseRequested() && !incAutomationFinished) {
             incUpdate();
+            if (incAutomationEnabled) {
+                import core.thread : Thread;
+                import core.time : dur;
+                Thread.sleep(dur!"msecs"(16));
+            }
         }
         incSettingsSave();
         incFinalize();
     } catch(Throwable ex) {
+        if (incAutomationEnabled) {
+            incAutomationShutdown();
+            stderr.writeln("automation error: ", ex.msg);
+            return 1;
+        }
         debug {
             version(Windows) {
                 crashdump(ex);
