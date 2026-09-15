@@ -79,6 +79,29 @@ Clipboard shortcuts and native IME composition are unsupported; use `text`.
 The mode advances its UI clock by 1/60 s per frame and is intended for controlled
 editing/inspection, not benchmarking real-time playback or production streaming.
 
+## Recording a preview
+
+In isolated Animation Edit sessions, the model render target uses the drawable
+pixel density (including Retina) while preserving the camera framing. Other
+editing modes and normal app launches keep their existing rendering behavior.
+
+`resize` changes only the hidden window; logical dimensions must be 640..2048
+by 480..1600. For example:
+
+```json
+[{"type":"resize","width":1280,"height":1200}]
+```
+
+Start playback with GUI input, then end a request with
+`{"type":"record","frames":180}`. It captures every second simulated frame,
+producing 90 PNGs at exactly 30 fps, including normal physics updates. `frames`
+must be even, between 2 and 1200, and fit the batch's existing 1200-frame limit.
+Use a longer client timeout for recording (`request(..., timeout=120)`).
+The response reports `recordingDir` and `recordedFrames`; files are named
+`frame-0000.png` onwards in a new session-local directory. They contain the full
+GUI, so crop to the model viewport before sharing a video. Check the resulting
+frames, final crop, credit text and media metadata before publication.
+
 ## Reproduce the smoke test
 
 The sample Aka rig and default 1280x800 layout are required. The output directory

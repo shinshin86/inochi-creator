@@ -19,6 +19,7 @@ import inochi2d.core.dbg;
 import bindbc.imgui;
 import std.string;
 import i18n;
+import creator.core.automation : incAutomationEnabled;
 
 /**
     A viewport
@@ -26,6 +27,7 @@ import i18n;
 class ViewportPanel : Panel {
 private:
     ImVec2 lastSize;
+    ImVec2 lastRenderSize;
     bool actingInViewport;
 
 
@@ -97,8 +99,19 @@ protected:
                 clamp(currSize.y, 128, float.max)
             );
 
-            if (currSize != lastSize) {
-                inSetViewport(cast(int)(currSize.x*incGetUIScale()), cast(int)(currSize.y*incGetUIScale()));
+            // Isolated animation capture renders at drawable pixel density.
+            // Keep the camera's world-space framing unchanged when increasing
+            // the render target, and leave editing/hit-testing modes unchanged.
+            ImVec2 density = ImVec2(1, 1);
+            if (incAutomationEnabled && incEditMode == EditMode.AnimEdit) {
+                density = ImVec2(max(1.0f, io.DisplayFramebufferScale.x),
+                                max(1.0f, io.DisplayFramebufferScale.y));
+            }
+            auto renderSize = ImVec2(currSize.x*incGetUIScale()*density.x,
+                                     currSize.y*incGetUIScale()*density.y);
+            if (renderSize != lastRenderSize) {
+                inSetViewport(cast(int)renderSize.x, cast(int)renderSize.y);
+                lastRenderSize = renderSize;
             }
 
             incViewportPoll();
@@ -117,6 +130,8 @@ protected:
             }
 
             auto style = igGetStyle();
+            auto logicalCameraScale = camera.scale;
+            camera.scale = vec2(logicalCameraScale.x*density.x, logicalCameraScale.y*density.y);
             if (incShouldMirrorViewport) {
                 camera.scale.x *= -1;
                 incViewportDraw();
@@ -124,6 +139,7 @@ protected:
             } else {
                 incViewportDraw();
             }
+            camera.scale = logicalCameraScale;
 
             int width, height;
             inGetViewport(width, height);

@@ -30,6 +30,9 @@ private {
     MonoTime lastRequest;
     bool stopAfterReply;
     bool ownsSession;
+    int recordingFrames;
+    int recordedFrames;
+    string recordingDir;
 }
 
 // Native dialogs and browser launches cannot use the private ImGui input path.
@@ -113,6 +116,18 @@ private void validateSteps(JSONValue[] values) {
                 enforce(count >= 1 && count <= 600, "wait must be 1..600 frames");
                 totalFrames += count - 1;
                 break;
+            case "resize":
+                enforce(s["width"].integer >= 640 && s["width"].integer <= 2048 &&
+                        s["height"].integer >= 480 && s["height"].integer <= 1600,
+                        "hidden window size must be 640..2048 by 480..1600");
+                break;
+            case "record":
+                enforce(i == values.length-1, "record must be the last step");
+                auto count = s["frames"].integer;
+                enforce(count >= 2 && count <= 1200 && count % 2 == 0,
+                        "record requires an even frame count in 2..1200");
+                totalFrames += count-1;
+                break;
             case "release": break;
             case "stop":
                 enforce(i == values.length-1, "stop must be the last step");
@@ -183,6 +198,17 @@ void incAutomationNewFrame(SDL_Window* window) {
         case "text": ImGuiIO_AddInputCharactersUTF8(io, s["text"].str.toStringz); break;
         case "wheel": ImGuiIO_AddMouseWheelEvent(io, cast(float)number(s,"x"), cast(float)number(s,"y")); break;
         case "wait": waiting = cast(int)s["frames"].integer-1; break;
+        case "resize":
+            SDL_SetWindowSize(window, cast(int)s["width"].integer, cast(int)s["height"].integer);
+            break;
+        case "record":
+            import std.conv : to;
+            recordingDir = buildPath(sessionDir, "recording-" ~ requestId.to!string);
+            enforce(!exists(recordingDir), "recording directory already exists");
+            mkdir(recordingDir);
+            recordingFrames = cast(int)s["frames"].integer;
+            recordedFrames = 0;
+            break;
         case "release": releaseInput(); break;
         case "stop": releaseInput(); stopAfterReply = true; break;
         default: assert(0);
@@ -191,6 +217,18 @@ void incAutomationNewFrame(SDL_Window* window) {
 
 void incAutomationEndFrame(SDL_Window* window) {
     if (frame == 3) atomicJSON("ready.json", JSONValue(["ready": JSONValue(true)]));
+    if (recordingFrames > 0) {
+        // Capture each second simulated frame: exact 30 fps, including physics.
+        // Disk/encoding delays do not change the fixed 1/60 s GUI clock.
+        if (recordingFrames % 2 == 0) {
+            import std.format : format;
+            enforce(captureGUI(window, buildPath(recordingDir,
+                format("frame-%04d.png", recordedFrames))) == 0, "recording write failed");
+            recordedFrames++;
+        }
+        recordingFrames--;
+        if (recordingFrames > 0) return;
+    }
     if (!pending || nextStep != steps.length || waiting != 0) return;
     // Two settle frames allow ImGui's input queue and click-release actions to
     // complete before acknowledging and capturing the resulting GUI.
@@ -199,6 +237,24 @@ void incAutomationEndFrame(SDL_Window* window) {
     settled = 0;
     pending = false;
     auto io = igGetIO();
+    int w, h;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    auto error = captureGUI(window, buildPath(sessionDir,"frame.tmp.png"));
+    if (error == 0) rename(buildPath(sessionDir,"frame.tmp.png"),buildPath(sessionDir,"frame.png"));
+    atomicJSON("response.json", JSONValue([
+        "id": JSONValue(requestId), "ok": JSONValue(error == 0),
+        "frame": JSONValue(frame), "width": JSONValue(w), "height": JSONValue(h),
+        "logicalWidth": JSONValue(io.DisplaySize.x), "logicalHeight": JSONValue(io.DisplaySize.y),
+        "mouseX": JSONValue(io.MousePos.x), "mouseY": JSONValue(io.MousePos.y),
+        "activeId": JSONValue(igGetActiveID()),
+        "recordingDir": JSONValue(recordingDir), "recordedFrames": JSONValue(recordedFrames)]));
+    recordingDir = null;
+    recordedFrames = 0;
+    steps = null;
+    if (stopAfterReply) incAutomationFinished = true;
+}
+
+private int captureGUI(SDL_Window* window, string filename) {
     int w, h;
     SDL_GL_GetDrawableSize(window, &w, &h);
     auto pixels = new ubyte[cast(size_t)w*h*4];
@@ -212,14 +268,5 @@ void incAutomationEndFrame(SDL_Window* window) {
         row[] = top[]; top[] = bottom[]; bottom[] = row[];
     }
     import imagefmt : write_image;
-    auto error = write_image(buildPath(sessionDir,"frame.tmp.png"), w,h,pixels,4);
-    if (error == 0) rename(buildPath(sessionDir,"frame.tmp.png"),buildPath(sessionDir,"frame.png"));
-    atomicJSON("response.json", JSONValue([
-        "id": JSONValue(requestId), "ok": JSONValue(error == 0),
-        "frame": JSONValue(frame), "width": JSONValue(w), "height": JSONValue(h),
-        "logicalWidth": JSONValue(io.DisplaySize.x), "logicalHeight": JSONValue(io.DisplaySize.y),
-        "mouseX": JSONValue(io.MousePos.x), "mouseY": JSONValue(io.MousePos.y),
-        "activeId": JSONValue(igGetActiveID())]));
-    steps = null;
-    if (stopAfterReply) incAutomationFinished = true;
+    return write_image(filename, w,h,pixels,4);
 }
