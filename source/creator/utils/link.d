@@ -11,6 +11,8 @@ import std.process;
     Opens a link with the user's preferred webbrowser
 */
 void incOpenLink(string link) {
+    import creator.core.automation : incAutomationBlockDesktopAction;
+    if (incAutomationBlockDesktopAction()) return;
     version(Windows) {
         browse(link);
     } else version(OSX) {

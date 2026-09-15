@@ -17,6 +17,7 @@ import creator.widgets.modal;
 import creator.backend.gl;
 import creator.io.autosave;
 import creator.io.save;
+import creator.core.automation;
 
 import std.exception;
 
@@ -144,7 +145,7 @@ private {
             cast(uint)incSettingsGet!int("WinH", 800), 
             flags
         );
-        if (w) SDL_SetWindowMinimumSize(window, 960, 720);
+        if (w) SDL_SetWindowMinimumSize(w, 960, 720);
         return w;
     }
 
@@ -165,6 +166,7 @@ bool incIsTilingWM() {
     Finalizes everything by freeing imgui resources, etc.
 */
 void incFinalize() {
+    incAutomationShutdown();
 
     // This is important to prevent thread leakage
     import creator.viewport.test : incViewportTestWithdraw;
@@ -175,7 +177,7 @@ void incFinalize() {
 
     // Cleanup
     incGLBackendShutdown();
-    ImGui_ImplSDL2_Shutdown();
+    if (!incAutomationEnabled) ImGui_ImplSDL2_Shutdown();
     igDestroyContext(null);
 
     SDL_GL_DeleteContext(gl_context);
@@ -250,6 +252,8 @@ void incOpenWindow() {
     }
 
     
+    // SDL's Cocoa backend otherwise activates the process during initialization.
+    if (incAutomationEnabled) SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
     int code = SDL_Init(SDL_INIT_EVERYTHING & ~SDL_INIT_AUDIO);
     enforce(
         code == 0,
@@ -273,6 +277,7 @@ void incOpenWindow() {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
 
     SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (incAutomationEnabled) flags |= SDL_WINDOW_HIDDEN;
 
     if (incSettingsGet!bool("WinMax", false)) {
         flags |= SDL_WINDOW_MAXIMIZED;
@@ -423,7 +428,8 @@ void incCreateContext() {
     }
 
     //io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;                         // Enable Keyboard Navigation
-    ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
+    if (incAutomationEnabled) incAutomationInit();
+    else ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
     incGLBackendInit(null);
 
     // Setup font handling
@@ -609,7 +615,8 @@ void incFinishFileDrag() {
 void incBeginLoopNoEv() {
     // Start the Dear ImGui frame
     incGLBackendNewFrame();
-    ImGui_ImplSDL2_NewFrame();
+    if (incAutomationEnabled) incAutomationNewFrame(window);
+    else ImGui_ImplSDL2_NewFrame();
 
     // Do our DPI pre-processing
     igNewFrame();
@@ -696,6 +703,14 @@ void incBeginLoop() {
     SDL_Event event;
 
     while(SDL_PollEvent(&event)) {
+        // The isolated session accepts input only through its own command queue.
+        // In particular, focus loss, file drops and real mouse events must not
+        // clear virtual input or raise the hidden window.
+        if (incAutomationEnabled) {
+            if (event.type == SDL_QUIT) incAutomationFinished = true;
+            if (event.type == SDL_DROPFILE) SDL_free(event.drop.file);
+            continue;
+        }
         switch(event.type) {
             case SDL_QUIT:
                 incExitSaveAsk();
@@ -747,6 +762,7 @@ void incEndLoop() {
         incAdaUpdate();
     }
 
+    if (incAutomationEnabled) incAutomationEndFrame(window);
     SDL_GL_SwapWindow(window);
 }
 

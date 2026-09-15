@@ -6,6 +6,7 @@
 */
 module creator.backend.gl;
 import creator.core.dpi;
+import creator.core.automation : incAutomationEnabled;
 import bindbc.opengl;
 import bindbc.imgui;
 import core.stdc.stdio;
@@ -65,6 +66,7 @@ void incGLBackendNewFrame() {
 }
 
 void incGLBackendBeginRender() {
+    if (incAutomationEnabled) return;
     version (UseUIScaling) {
         version (OSX) {
             // macOS handles the UI scaling automatically, as such we don't need to do as much cursed shit(TM) there.

@@ -83,6 +83,8 @@ string incToDString(c_str cstr1) {
 }
 
 string incShowImportDialog(const(TFD_Filter)[] filters, string title, bool multiple = false) {
+    import creator.core.automation : incAutomationBlockDesktopAction;
+    if (incAutomationBlockDesktopAction()) return null;
     version (linux) {
         try {
             FileOpenOptions op;
@@ -104,6 +106,8 @@ string incShowImportDialog(const(TFD_Filter)[] filters, string title, bool multi
 }
 
 string incShowOpenFolderDialog(string title = "Open...") {
+    import creator.core.automation : incAutomationBlockDesktopAction;
+    if (incAutomationBlockDesktopAction()) return null;
     version (linux) {
         try {
             FileOpenOptions op;
@@ -124,6 +128,8 @@ string incShowOpenFolderDialog(string title = "Open...") {
 }
 
 string incShowOpenDialog(const(TFD_Filter)[] filters, string title = "Open...") {
+    import creator.core.automation : incAutomationBlockDesktopAction;
+    if (incAutomationBlockDesktopAction()) return null;
     version (linux) {
         try {
             FileOpenOptions op;
@@ -144,6 +150,8 @@ string incShowOpenDialog(const(TFD_Filter)[] filters, string title = "Open...") 
 }
 
 string incShowSaveDialog(const(TFD_Filter)[] filters, string fname, string title = "Save...") {
+    import creator.core.automation : incAutomationBlockDesktopAction;
+    if (incAutomationBlockDesktopAction()) return null;
     version (linux) {
         try {
             FileSaveOptions op;
